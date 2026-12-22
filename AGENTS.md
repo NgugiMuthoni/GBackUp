@@ -7,8 +7,8 @@ GBackUp is an offline-first Android gallery and peer-backup application. Keep lo
 ## Architecture
 
 - Flutter/Dart owns the Android UI, local media workflows, SQLite metadata, and Android platform adapters.
-- Go owns device registration, authenticated pairing state, and WebRTC signaling only.
-- WebRTC data channels carry encrypted peer-to-peer media; self-hosted coturn is an optional relay.
+- Go currently owns challenge registration, signed pairing requests, replacement state, and bounded HTTP signaling messages.
+- WebRTC data channels and coturn are architectural targets; peer media transport has not been implemented.
 - Keep presentation, domain rules, persistence, platform services, and transport code in separate modules.
 - Treat Phone B's backup manifest as authoritative. Never propagate deletions or delete B's files as a side effect of restore or unpairing.
 
@@ -25,6 +25,7 @@ GBackUp is an offline-first Android gallery and peer-backup application. Keep lo
 - Keep this file and `PROGRESS.md` current at each implementation phase.
 - Add concise comments only when they clarify non-obvious behavior or a safety invariant.
 - Add focused tests for behavior changed; run Flutter analyze/tests and Android builds before release.
+- Run backend checks from `server/` with `go test -count=1 ./...` and `go vet ./...`.
 - Preserve existing files and user changes. Keep at most three versioned demo artifacts in `releases/`.
 - Update the architecture/spec/schema/API/security documentation when implementation changes those contracts.
 - Do not add AI co-author or attribution trailers to commits.
@@ -32,6 +33,7 @@ GBackUp is an offline-first Android gallery and peer-backup application. Keep lo
 
 ## Known environment limitations
 
-- Flutter and Android SDK are available; Go is not currently installed.
+- Flutter, Android SDK, and Go are installed.
 - A configured Android emulator is available but must be started for runtime UI checks.
+- No physical Android device is attached; the current APK uses the default Android debug signing key.
 - App Links require a verified website/domain. Cross-network peer transfer requires a deployed signaling endpoint and may require coturn.
