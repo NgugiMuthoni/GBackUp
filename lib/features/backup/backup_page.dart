@@ -1,16 +1,43 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-class BackupPage extends StatelessWidget {
+class BackupPage extends StatefulWidget {
   const BackupPage({super.key, this.invitationLink});
 
   final String? invitationLink;
 
   @override
+  State<BackupPage> createState() => _BackupPageState();
+}
+
+class _BackupPageState extends State<BackupPage> {
+  static const _invitationPreferenceKey = 'pairing_invitation_link';
+  String? _invitationLink;
+
+  @override
+  void initState() {
+    super.initState();
+    _invitationLink = widget.invitationLink;
+    if (_invitationLink == null) _restoreInvitationLink();
+  }
+
+  Future<void> _restoreInvitationLink() async {
+    final preferences = await SharedPreferences.getInstance();
+    final savedLink = preferences.getString(_invitationPreferenceKey);
+    if (!mounted ||
+        widget.invitationLink != null ||
+        !_isValidInvitationLink(savedLink)) {
+      return;
+    }
+    setState(() => _invitationLink = savedLink);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final link = invitationLink;
+    final link = _invitationLink;
     return Scaffold(
       appBar: AppBar(
         title: const Text(
@@ -51,7 +78,7 @@ class BackupPage extends StatelessWidget {
                   const SizedBox(height: 8),
                   if (link == null)
                     Text(
-                      'No link is available yet. Connect the pairing service to create a valid invitation.',
+                      'No link saved yet. Tap Copy link or Share link to paste an invitation created by your pairing service.',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -62,17 +89,13 @@ class BackupPage extends StatelessWidget {
                   Row(
                     children: [
                       TextButton.icon(
-                        onPressed: link == null
-                            ? null
-                            : () => _copyInvitation(context, link),
+                        onPressed: _copyInvitation,
                         icon: const Icon(Icons.copy_outlined),
                         label: const Text('Copy link'),
                       ),
                       const SizedBox(width: 8),
                       TextButton.icon(
-                        onPressed: link == null
-                            ? null
-                            : () => _shareInvitation(link),
+                        onPressed: _shareInvitation,
                         icon: const Icon(Icons.share_outlined),
                         label: const Text('Share link'),
                       ),
@@ -187,17 +210,66 @@ class BackupPage extends StatelessWidget {
     );
   }
 
-  Future<void> _copyInvitation(BuildContext context, String link) async {
+  Future<void> _copyInvitation() async {
+    final link = await _getInvitationLink();
+    if (link == null) return;
     await Clipboard.setData(ClipboardData(text: link));
-    if (!context.mounted) return;
+    if (!mounted) return;
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('Invitation link copied')));
   }
 
-  Future<void> _shareInvitation(String link) async {
+  Future<void> _shareInvitation() async {
+    final link = await _getInvitationLink();
+    if (link == null) return;
     await SharePlus.instance.share(
       ShareParams(text: link, subject: 'GBackUp invitation for Phone B'),
     );
+  }
+
+  Future<String?> _getInvitationLink() async {
+    final currentLink = _invitationLink;
+    if (_isValidInvitationLink(currentLink)) return currentLink;
+
+    final enteredLink = await showDialog<String>(
+      context: context,
+      builder: (_) => const _InvitationLinkDialog(),
+    );
+    if (!mounted || enteredLink == null) return null;
+
+    if (!_isValidInvitationLink(enteredLink)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enter a valid HTTP or HTTPS invitation link'),
+        ),
+      );
+      return null;
+    }
+
+    final preferences = await SharedPreferences.getInstance();
+    final saved = await preferences.setString(
+      _invitationPreferenceKey,
+      enteredLink,
+    );
+    if (!mounted) return null;
+    setState(() => _invitationLink = enteredLink);
+    if (!saved) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Link is available now but could not be saved'),
+        ),
+      );
+    }
+    return enteredLink;
+  }
+
+  bool _isValidInvitationLink(String? value) {
+    if (value == null) return false;
+    final uri = Uri.tryParse(value);
+    return uri != null &&
+        (uri.scheme == 'https' || uri.scheme == 'http') &&
+        uri.host.isNotEmpty &&
+        uri.userInfo.isEmpty;
   }
 }
 
@@ -231,4 +303,46 @@ class _StatusLine extends StatelessWidget {
       ),
     );
   }
+}
+
+class _InvitationLinkDialog extends StatefulWidget {
+  const _InvitationLinkDialog();
+
+  @override
+  State<_InvitationLinkDialog> createState() => _InvitationLinkDialogState();
+}
+
+class _InvitationLinkDialogState extends State<_InvitationLinkDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Add Phone B invitation link'),
+    content: TextField(
+      controller: _controller,
+      autofocus: true,
+      keyboardType: TextInputType.url,
+      decoration: const InputDecoration(
+        hintText: 'https://example.com/invite/...',
+        helperText: 'Paste a link created by your pairing service. This demo cannot generate one yet.',
+      ),
+      onSubmitted: (value) => Navigator.pop(context, value.trim()),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: () => Navigator.pop(context, _controller.text.trim()),
+        child: const Text('Use link'),
+      ),
+    ],
+  );
 }

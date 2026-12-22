@@ -29,12 +29,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('No device paired'), findsOneWidget);
     expect(find.text('Invitation link for Phone B'), findsOneWidget);
-    expect(find.textContaining('Connect the pairing service'), findsOneWidget);
     expect(
       tester
           .widget<TextButton>(find.widgetWithText(TextButton, 'Copy link'))
           .onPressed,
-      isNull,
+      isNotNull,
+    );
+    expect(
+      tester
+          .widget<TextButton>(find.widgetWithText(TextButton, 'Share link'))
+          .onPressed,
+      isNotNull,
+    );
+    await tester.tap(find.widgetWithText(TextButton, 'Copy link'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add Phone B invitation link'), findsOneWidget);
+    const invitation = 'https://example.test/invite/demo-id';
+    await tester.enterText(find.byType(TextField), invitation);
+    await tester.tap(find.text('Use link'));
+    await tester.pumpAndSettle();
+    expect(find.text(invitation), findsOneWidget);
+    expect(
+      (await SharedPreferences.getInstance()).getString(
+        'pairing_invitation_link',
+      ),
+      invitation,
     );
     await tester.scrollUntilVisible(
       find.text('Recover Primary Device'),
