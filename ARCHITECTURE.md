@@ -25,6 +25,7 @@ The app is offline-first. Android platform services are adapters behind domain i
 - `domain/`: entities, validation, hashing, queue/restore rules.
 - `platform/`: Android media access, Keystore, WorkManager, notifications, App Links.
 - `transport/`: signaling and peer transport abstractions.
+- `pairing-web/`: static Cloudflare Pages landing site for permanent invitation and recovery paths; it is not deployed and cannot resolve links until safe public API endpoints exist.
 
 ## Go service
 
@@ -63,6 +64,7 @@ B is authoritative for entries it actually holds. Every manifest entry contains 
 
 - Public reusable invitation plus automatic initial pairing has a first-claim authorization ambiguity (specified in `SECURITY.md`).
 - Verified App Links need a controlled HTTPS domain and Android asset links.
+- The Pages site currently has no backend resolver integration: the Go service lacks public read-only invitation/recovery lookup and CORS, while recovery uses a one-time bearer token rather than a public opaque URL ID.
 - Network traversal is not guaranteed; TURN hosting and relay bandwidth may be necessary.
 - WorkManager is persistent but not immediate; battery/network constraints and vendor policies delay work.
 - Local private app files can be removed by uninstall/clear-data; export is necessary.

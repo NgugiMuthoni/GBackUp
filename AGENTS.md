@@ -10,6 +10,7 @@ GBackUp is an offline-first Android gallery and peer-backup application. Keep lo
 - Go currently owns challenge registration, signed pairing requests, replacement/recovery state, and bounded HTTP signaling messages. Flutter's pairing client stores Ed25519 identity material in Android-backed secure storage and signs service requests.
 - WebRTC data channels and coturn are architectural targets; peer media transport has not been implemented.
 - Invitation links use an unverified `gbackup://` URI scheme for app handoff. Treat the link as a locator, not a credential; production deployment and the initial first-claim authorization tradeoff remain unresolved.
+- `pairing-web/` is a static Cloudflare Pages site. Keep it fail-closed until public read-only resolver endpoints and exact-origin CORS exist; never expose or consume recovery bearer tokens from the page.
 - Keep presentation, domain rules, persistence, platform services, and transport code in separate modules.
 - Treat Phone B's backup manifest as authoritative. Never propagate deletions or delete B's files as a side effect of restore or unpairing.
 
@@ -38,3 +39,4 @@ GBackUp is an offline-first Android gallery and peer-backup application. Keep lo
 - A configured Android emulator is available but must be started for runtime UI checks.
 - No physical Android device is attached; the current APK uses the default Android debug signing key.
 - Custom-scheme invitation handling is not Android-verified App Links and could be claimed by another installed app. Cross-network pairing requires a deployed HTTPS signaling endpoint; peer transfer may also require coturn.
+- Pages association JSON contains a signing-certificate placeholder. Do not claim HTTPS App Links are verified until the production fingerprint, exact-host Android filters, and Flutter HTTPS route handling are configured and tested.

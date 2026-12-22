@@ -2,7 +2,7 @@
 
 GBackUp is an Android gallery prototype for keeping media locally and coordinating a future peer-to-peer backup between two devices. The gallery works offline and stores imported originals in app-private storage.
 
-> **Prototype status:** the local gallery and a Go pairing/signaling foundation are implemented and tested. The app can create/share a signed-service invitation, and a receiving installation can explicitly submit a claim. This does not transfer media or constitute a production-ready backup system. Automatic backup, WebRTC media transfer, backup browsing/restoration, Android background work, verified HTTPS App Links, and production service deployment are **not implemented**. Do not rely on this prototype as the only copy of important files.
+> **Prototype status:** the local gallery and a Go pairing/signaling foundation are implemented and tested. The app can create/share a signed-service invitation, and a receiving installation can explicitly submit a claim. A static Cloudflare Pages site is prepared under [`pairing-web/`](pairing-web/), but no Pages site is deployed and the Go API has no public link-resolver endpoints. This does not transfer media or constitute a production-ready backup system. Automatic backup, WebRTC media transfer, backup browsing/restoration, Android background work, verified HTTPS App Links, and production service deployment are **not implemented**. Do not rely on this prototype as the only copy of important files.
 
 ## What works today
 
@@ -24,10 +24,12 @@ GBackUp is an Android gallery prototype for keeping media locally and coordinati
 The app and service do not yet implement the requested complete backup product. In particular:
 
 - The app has an unverified custom-scheme invitation handler, not verified Android HTTPS App Links; another installed app could register the same scheme.
+- A static Cloudflare Pages pairing website is prepared in [`pairing-web/`](pairing-web/). Direct path routing and status UI are implemented, but resolver requests stay unavailable by default because matching public Go endpoints and CORS are absent.
 - A pairing service URL must be configured by the user. No public service/domain is deployed for this project. A/B must reach the same HTTPS service for cross-network pairing.
 - The Backup tab shows a disabled “Recover Primary Device” affordance. Recovery link/API flows are backend-only; the app cannot initiate, approve, or open them yet.
 - The Backup tab includes an “Invitation link for Phone B” panel. Enter the service origin (for example `https://pair.example.org`) and tap “Create invitation link”; the app then saves and displays the returned link so it can be copied or shared. Copy/Share also remain available for previously entered links.
 - The Go service automatically accepts the first claim for an invitation that has never been paired. Therefore the link is a locator, not an authorization secret, but the current first-claim behavior still has a documented race: anyone who obtains the invitation may claim it first. Do not share links publicly; a production-safe owner-approval flow is still required.
+- `pairing-web/` contains Pages setup, route rewrites, security headers, and an Android Digital Asset Links template. Replace the signing fingerprint and finish the app's HTTPS route handling before enabling verified App Links. See [`pairing-web/README.md`](pairing-web/README.md) for missing public resolver API contracts and deployment blockers.
 - Recovery currently restores pairing identity only. Backup manifest browsing, original media transfer/resume, selected/all restore, metadata application, and corruption/incomplete-backup recovery are not implemented.
 - Go signaling messages are HTTP-polled; WebRTC connections, chunked file transfer, TURN/coturn, and transfer resume are absent.
 - There is no automatic A→B backup queue, manual B→A sending, authoritative backup manifest, or media restoration workflow.
@@ -76,6 +78,7 @@ server/
   cmd/gbackup-server/  Go HTTP service entry point
   internal/httpapi/    Signed REST API and signal polling
   internal/pairing/    Durable pairing and replacement state machine
+pairing-web/            Static Cloudflare Pages landing site and direct-link routes
 test/                  Flutter widget and hash tests
 scripts/               APK packaging and three-version retention
 releases/              Versioned demo APK artifacts
@@ -151,6 +154,7 @@ For distribution, configure a private release keystore outside the repository an
 ## Verification performed
 
 - `dart format lib test`, `flutter analyze`, and `flutter test` pass (8 tests).
+- `node --test` in `pairing-web/` covers 12 static-site tests; local browser checks of the homepage and direct invitation/recovery routes render as expected with the resolver unconfigured.
 - `go test -count=1 ./...` and `go vet ./...` pass.
 - The Go executable was built and its local `/healthz` endpoint returned `ok`.
 - The previous demo APK (`build2`) installed and launched on the Android API 37 emulator. An image was imported through the document provider, appeared in the gallery, and remained after force-stop/relaunch.

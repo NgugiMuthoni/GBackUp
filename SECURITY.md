@@ -16,6 +16,8 @@ A permanent link is reusable and public-looking by design. Making it sufficient 
 
 The Android client stores its Ed25519 seed using `flutter_secure_storage`, registers a public identity, signs API requests, and asks the receiving user to confirm before submitting an invitation claim. The Go service still accepts the first claim for an unused invitation without owner-phone approval; the receiving confirmation does not close that owner-authorization gap. The current `gbackup://` scheme is also unverified and may be claimed by another installed app. Do not treat either the link or the app handoff as proof of the owner's intent.
 
+The static pairing website is informational only: it never submits a claim, approves pairing, or sends a recovery request. It uses no credentials/cookies and renders only an allowlisted resolver status. Public resolver endpoints and exact-origin CORS are not implemented in Go, so the website leaves its API origin unset and fails closed. Recovery URLs must use a public opaque ID distinct from the current bearer recovery token; never place the current token in the URL or serve it to the browser.
+
 ## Threats and mitigations
 
 - **Replay:** signed nonce-bound messages, timestamp windows, persisted nonce/session tracking.

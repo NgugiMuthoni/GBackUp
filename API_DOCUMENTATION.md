@@ -64,6 +64,17 @@ Configure the link lifetime with `GBACKUP_RECOVERY_LINK_TTL` (Go duration syntax
 
 The recovery endpoint returns a one-time token, not a recovery URL. Android recovery-link creation/handling and the link-to-request UI are not implemented.
 
+## Pairing website resolver requirements
+
+The static Cloudflare Pages site in `pairing-web/` uses configurable read-only resolver paths:
+
+- `GET /v1/public/invitations/{id}` should return only a public status such as `{"status":"valid"}` or `{"status":"revoked"}`. Unknown IDs should return `404`.
+- `GET /v1/public/recoveries/{id}` should return only `{"status":"valid"}` for an unused, unexpired recovery link, `410` for expired links, and `404` for unknown, revoked, or used links.
+
+These are **proposed integration contracts, not implemented routes**. The current service has no unauthenticated invitation/recovery lookup and no CORS middleware. Do not configure the Pages site to call the authenticated claim or recovery-submission endpoints as a substitute. Add exact-origin CORS for the chosen Pages host, allow only `GET`/`OPTIONS`, omit credentials, rate-limit lookups, and return no device names, owner IDs, pairing details, tokens, or media metadata. The current recovery API returns a one-time token rather than a separate public recovery ID; that model must change before `/recover/{id}` can resolve safely.
+
+The website's `/.well-known/assetlinks.json` is a template. Android HTTPS App Links also require exact-host intent filters and Flutter route handling; those are not enabled in the current app.
+
 ## Persistence and limitations
 
 The service writes public identities, invitation/pairing state, replacement requests, and replay nonces to a private JSON state file. It stores no media. Protect and back up the state file as sensitive coordination metadata.

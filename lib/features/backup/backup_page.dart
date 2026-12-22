@@ -432,7 +432,7 @@ class _InvitationLinkDialogState extends State<_InvitationLinkDialog> {
       keyboardType: TextInputType.url,
       decoration: const InputDecoration(
         hintText: 'https://example.com/invite/...',
-        helperText: 'Paste a link created by your pairing service. This demo cannot generate one yet.',
+        helperText: 'Paste a link created by your pairing service, or generate one above.',
       ),
       onSubmitted: (value) => Navigator.pop(context, value.trim()),
     ),
