@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/media_library.dart';
 import '../features/albums/albums_page.dart';
@@ -10,14 +9,12 @@ import '../features/settings/settings_page.dart';
 class HomeShell extends StatefulWidget {
   const HomeShell({
     required this.mediaRepository,
-    required this.preferences,
     required this.themeMode,
     required this.onThemeChanged,
     super.key,
   });
 
   final MediaLibrary mediaRepository;
-  final SharedPreferences preferences;
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeChanged;
 
@@ -36,7 +33,6 @@ class _HomeShellState extends State<HomeShell> {
       BackupPage(),
       SettingsPage(
         mediaLibrary: widget.mediaRepository,
-        preferences: widget.preferences,
         themeMode: widget.themeMode,
         onThemeChanged: widget.onThemeChanged,
       ),

@@ -93,7 +93,6 @@ class _GBackUpAppState extends State<GBackUpApp> {
       themeMode: _themeMode,
       home: HomeShell(
         mediaRepository: widget.mediaRepository,
-        preferences: widget.preferences,
         themeMode: _themeMode,
         onThemeChanged: _setThemeMode,
       ),

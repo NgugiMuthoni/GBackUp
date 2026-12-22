@@ -1,48 +1,18 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/media_library.dart';
 
-class SettingsPage extends StatefulWidget {
+class SettingsPage extends StatelessWidget {
   const SettingsPage({
     required this.mediaLibrary,
-    required this.preferences,
     required this.themeMode,
     required this.onThemeChanged,
     super.key,
   });
 
   final MediaLibrary mediaLibrary;
-  final SharedPreferences preferences;
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeChanged;
-
-  @override
-  State<SettingsPage> createState() => _SettingsPageState();
-}
-
-class _SettingsPageState extends State<SettingsPage> {
-  late bool _automaticBackup;
-  late bool _wifiOnly;
-
-  @override
-  void initState() {
-    super.initState();
-    _automaticBackup = widget.preferences.getBool('automatic_backup') ?? true;
-    _wifiOnly = widget.preferences.getBool('wifi_only') ?? true;
-  }
-
-  Future<void> _setPreference(String key, bool value) async {
-    await widget.preferences.setBool(key, value);
-    if (!mounted) return;
-    setState(() {
-      if (key == 'automatic_backup') {
-        _automaticBackup = value;
-      } else {
-        _wifiOnly = value;
-      }
-    });
-  }
 
   String _themeLabel(ThemeMode mode) => switch (mode) {
     ThemeMode.system => 'Follow system',
@@ -75,7 +45,7 @@ class _SettingsPageState extends State<SettingsPage> {
             child: ListTile(
               leading: const Icon(Icons.contrast_outlined),
               title: const Text('Theme'),
-              subtitle: Text(_themeLabel(widget.themeMode)),
+              subtitle: Text(_themeLabel(themeMode)),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _chooseTheme(context),
             ),
@@ -85,23 +55,31 @@ class _SettingsPageState extends State<SettingsPage> {
           Card(
             child: Column(
               children: [
-                SwitchListTile(
-                  secondary: const Icon(Icons.sync),
+                ListTile(
+                  leading: Icon(Icons.sync_disabled),
                   title: const Text('Automatic backup'),
-                  subtitle: const Text('Queue new imports when paired'),
-                  value: _automaticBackup,
-                  onChanged: (value) =>
-                      _setPreference('automatic_backup', value),
+                  subtitle: Text(
+                    'Not active until peer transfer is configured',
+                  ),
                 ),
                 const Divider(height: 1, indent: 64),
-                SwitchListTile(
-                  secondary: const Icon(Icons.wifi_outlined),
+                ListTile(
+                  leading: Icon(Icons.wifi_outlined),
                   title: const Text('Wi-Fi only'),
-                  subtitle: const Text('Use Wi-Fi for background transfers'),
-                  value: _wifiOnly,
-                  onChanged: (value) => _setPreference('wifi_only', value),
+                  subtitle: Text(
+                    'Applies when background transfers are available',
+                  ),
                 ),
               ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          _SectionTitle(title: 'Playback'),
+          const Card(
+            child: ListTile(
+              leading: Icon(Icons.play_circle_outline),
+              title: Text('Built-in video player'),
+              subtitle: Text('Available for imported video files'),
             ),
           ),
           const SizedBox(height: 16),
@@ -110,7 +88,7 @@ class _SettingsPageState extends State<SettingsPage> {
             child: Column(
               children: [
                 FutureBuilder<int>(
-                  future: widget.mediaLibrary.storageBytes,
+                  future: mediaLibrary.storageBytes,
                   builder: (context, snapshot) => ListTile(
                     leading: const Icon(Icons.storage_outlined),
                     title: const Text('App media storage'),
@@ -155,7 +133,7 @@ class _SettingsPageState extends State<SettingsPage> {
       showDragHandle: true,
       builder: (context) => SafeArea(
         child: RadioGroup<ThemeMode>(
-          groupValue: widget.themeMode,
+          groupValue: themeMode,
           onChanged: (value) => Navigator.pop(context, value),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -171,7 +149,7 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
     );
     if (selected != null) {
-      widget.onThemeChanged(selected);
+      onThemeChanged(selected);
     }
   }
 }

@@ -25,3 +25,5 @@ A permanent link is reusable and public-looking by design. Making it sufficient 
 ## Validation required before production
 
 Review key algorithms and Android Keystore integration; test replay/unauthorized pairing; audit dependencies; validate HTTPS/App Links; exercise direct and TURN-only paths; test process death, reboot, battery constraints, network changes, and storage exhaustion on real devices. These checks are not complete until executed.
+
+The current coordination service accepts Ed25519 public keys and signed requests, persists public pairing metadata and short-lived replay nonces, and requires TLS for non-loopback listeners. Flutter-side key creation/Keystore integration is not implemented, so the server API must not be exposed as an operational pairing system yet.

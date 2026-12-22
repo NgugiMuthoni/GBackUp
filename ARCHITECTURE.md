@@ -28,7 +28,7 @@ The app is offline-first. Android platform services are adapters behind domain i
 
 ## Go service
 
-`cmd/server` starts the service. `internal/api` exposes versioned HTTPS/WebSocket endpoints; `identity` validates signed challenges; `pairing` enforces the one-active-peer state machine; `signaling` forwards bounded SDP/ICE messages; `store` persists only device and pairing metadata; `ratelimit` protects public invitation and registration endpoints. Use explicit persistence interfaces and never accept media payloads.
+The current service is in `server/cmd/gbackup-server` and `server/internal/{httpapi,pairing}`. It exposes versioned HTTPS-capable HTTP endpoints, validates Ed25519 signed challenges/requests, persists only pairing metadata and replay nonces through atomic private JSON writes, and enforces the one-active-peer replacement state machine. Bounded HTTP signal polling relays only offer/answer/ICE JSON; it never accepts media bytes. Replace the JSON state file with a production database before scaling or deploying high-availability instances.
 
 ## Data flow
 
@@ -61,3 +61,4 @@ B is authoritative for entries it actually holds. Every manifest entry contains 
 - WorkManager is persistent but not immediate; battery/network constraints and vendor policies delay work.
 - Local private app files can be removed by uninstall/clear-data; export is necessary.
 - Real Android transfer/reboot/battery validation requires configured devices and deployed signaling/TURN services.
+- HTTP offer/answer/ICE signaling exists, but Flutter WebRTC peer setup/data transfer and coturn are not implemented.

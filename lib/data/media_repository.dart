@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
-import 'package:image_picker/image_picker.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
@@ -12,7 +12,6 @@ import 'media_library.dart';
 class MediaRepository implements MediaLibrary {
   Database? _database;
   Directory? _mediaDirectory;
-  final ImagePicker _picker = ImagePicker();
 
   Future<void> initialize() async {
     final documents = await getApplicationDocumentsDirectory();
@@ -118,10 +117,35 @@ class MediaRepository implements MediaLibrary {
 
   @override
   Future<int> importSelectedMedia() async {
-    final selected = await _picker.pickMultipleMedia();
+    final selected = await FilePicker.pickFiles(
+      dialogTitle: 'Import photos and videos',
+      type: FileType.custom,
+      allowedExtensions: const [
+        'jpg',
+        'jpeg',
+        'png',
+        'gif',
+        'webp',
+        'heic',
+        'heif',
+        'bmp',
+        'dng',
+        'mp4',
+        'mov',
+        'm4v',
+        'mkv',
+        'webm',
+        '3gp',
+        'avi',
+      ],
+    );
     var importedCount = 0;
     for (final source in selected) {
-      final sourceFile = File(source.path);
+      final sourcePath = source.path;
+      if (sourcePath == null) {
+        throw StateError('The selected item is not available as a local file.');
+      }
+      final sourceFile = File(sourcePath);
       if (!await sourceFile.exists()) {
         continue;
       }
@@ -156,7 +180,7 @@ class MediaRepository implements MediaLibrary {
         await staging.delete();
       }
       try {
-        await source.saveTo(staging.path);
+        await sourceFile.copy(staging.path);
         final copiedHash = await hashFile(staging);
         if (copiedHash != digest) {
           throw StateError(
@@ -168,19 +192,18 @@ class MediaRepository implements MediaLibrary {
         }
         await staging.rename(destination.path);
 
-        final kind = _isVideo(source.name, source.mimeType)
-            ? MediaKind.video
-            : MediaKind.photo;
+        final kind = _isVideo(source.name) ? MediaKind.video : MediaKind.photo;
         final now = DateTime.now();
         await _db.insert('media', {
           'id': digest,
           'sha256': digest,
           'file_name': fileName,
-          'mime_type': source.mimeType ?? _mimeType(source.name, kind),
+          'mime_type': _mimeType(source.name, kind),
           'kind': kind.name,
           'size_bytes': await destination.length(),
           'imported_at': now.millisecondsSinceEpoch,
-          'created_at': (await source.lastModified()).millisecondsSinceEpoch,
+          'created_at':
+              (await sourceFile.lastModified()).millisecondsSinceEpoch,
           'relative_path': relativePath,
           'is_favorite': 0,
         }, conflictAlgorithm: ConflictAlgorithm.replace);
@@ -198,10 +221,7 @@ class MediaRepository implements MediaLibrary {
     return importedCount;
   }
 
-  bool _isVideo(String fileName, String? mimeType) {
-    if (mimeType?.startsWith('video/') ?? false) {
-      return true;
-    }
+  bool _isVideo(String fileName) {
     return const {
       '.mp4',
       '.mov',

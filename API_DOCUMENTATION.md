@@ -1,23 +1,62 @@
-# Coordination API (target contract)
+# Coordination API
 
-All endpoints require TLS. WebSocket signaling sessions authenticate each message with a signed, short-lived nonce-bound envelope. The service stores device/pairing metadata only. Media bytes are not accepted by HTTP or WebSocket endpoints.
+The Go service lives in `server/`. The implemented endpoints coordinate identities and pairings only; original media is never accepted by the HTTP service. Signaling/WebRTC transport is not implemented yet.
 
-## Endpoints
+All authenticated requests require Ed25519 signatures. Local development defaults to `127.0.0.1:8080`; public listeners require HTTPS configured with a certificate and private key. Request bodies are limited to 1 MiB and source addresses are limited to 120 requests per minute.
 
-- `POST /v1/devices/register`: submit public key and signed server challenge; returns device ID and fresh challenge.
-- `POST /v1/invitations`: authenticated A creates/retrieves its permanent opaque invitation ID.
-- `POST /v1/pairings/claim`: B proves possession of its private key and submits invitation ID; atomic first claim only if the slot is empty.
-- `POST /v1/pairings/{id}/replacement-requests`: C asks for replacement; notifies B without displacing it.
-- `POST /v1/pairings/{id}/replacement-decision`: B rejects or terminates; termination retains B's files and puts C in an approval-waiting state.
-- `POST /v1/pairings/{id}/approval`: A approves/rejects the waiting replacement.
-- `GET /v1/presence/{peerId}`: authenticated availability hint.
-- `GET /v1/manifest?after={sequence}`: peer data-channel protocol, not a server media-store endpoint.
-- `WS /v1/signaling`: authenticated, size-limited SDP/ICE and pairing events only.
+## Device registration
 
-## Signaling envelopes
+### `POST /v1/challenges`
 
-Each message carries protocol version, sender/target device IDs, pairing ID, monotonically increasing nonce, issued-at time, message type, bounded payload, and signature. Reject stale timestamps, nonce replay, unknown pairing participants, oversized payloads, and unsupported versions. SDP/ICE payloads are passed through only to an authorized peer.
+Returns a random, single-use challenge valid for five minutes:
 
-## Operational requirements
+```json
+{ "challenge": "base64url...", "expiresInSeconds": 300 }
+```
 
-Apply per-IP and per-invitation rate limits; redact identifiers and payloads from routine logs; persist pairing decisions transactionally; retain pending replacement requests across temporary disconnects; do not expire an active pairing. Production endpoints, certificates, authentication, and persistence remain deployment configuration, never client-embedded secrets.
+### `POST /v1/devices/register`
+
+Register a public Ed25519 key by proving possession of its private key:
+
+```json
+{
+  "publicKey": "base64-standard-encoded-32-byte-key",
+  "challenge": "challenge-from-server",
+  "signature": "base64-standard-encoded-signature",
+  "name": "Phone A"
+}
+```
+
+The signature covers UTF-8 `gbackup-register-v1\n{challenge}`. The response includes a stable device ID derived from SHA-256 of the public key. Private keys remain client-side.
+
+## Authenticated requests
+
+Set `X-Device-ID`, `X-Timestamp` (Unix seconds), `X-Nonce` (unique per device), and `X-Signature` (standard Base64 Ed25519 signature). The signed UTF-8 message is:
+
+```text
+{timestamp}
+{nonce}
+{HTTP method}
+{request URI including query}
+{lowercase hex SHA-256 of exact request body bytes}
+```
+
+Nonces are persisted with pairing metadata and expire after the five-minute signature window. Timestamps outside that window and replayed nonces are rejected.
+
+## Pairing endpoints
+
+- `POST /v1/invitations`: create or retrieve the device owner's permanent invitation identifier.
+- `POST /v1/pairings/claim` with `{ "invitationId": "..." }`: atomically creates the initial pairing if the owner has never paired. Otherwise creates a replacement request; it never replaces an active pair.
+- `GET /v1/replacements/pending`: list requests addressed to the authenticated current backup device or invitation owner. Requests remain available while devices are offline.
+- `POST /v1/replacements/{requestID}/decision` with `{ "terminate": false }`: reject while preserving the active pairing, or set `terminate` to `true` to end the old relationship and retain B's files.
+- `POST /v1/replacements/{requestID}/approval` with `{ "approve": true }`: only the invitation owner may approve a replacement after B's termination. Rejection leaves the invitation requiring owner approval for future claims.
+- `GET /v1/pairings/{pairingID}`: fetch state as either authenticated participant.
+- `POST /v1/pairings/{pairingID}/signals`: send a JSON `offer`, `answer`, or `ice_candidate` message to the other active participant. Payloads are limited to 64 KiB.
+- `GET /v1/pairings/{pairingID}/signals?after={sequence}`: poll bounded, in-memory signaling messages for the authenticated participant. Messages expire after five minutes, and queues have per-peer and global size limits.
+- `GET /healthz`: unauthenticated service health.
+
+## Persistence and limitations
+
+The service writes public identities, invitation/pairing state, replacement requests, and replay nonces to a private JSON state file. It stores no media. Protect and back up the state file as sensitive coordination metadata.
+
+WebSocket signaling, presence, WebRTC data transfer, TURN configuration, and a production persistent database remain unimplemented; do not deploy this API as a complete backup service. The first-claim race for an unpaired permanent invitation remains a documented product/security conflict in `SECURITY.md`.
