@@ -3,10 +3,21 @@ import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../data/pairing_api_client.dart';
+
 class BackupPage extends StatefulWidget {
-  const BackupPage({super.key, this.invitationLink});
+  const BackupPage({
+    super.key,
+    this.invitationLink,
+    this.pairingClient,
+    this.pairingStatus,
+    this.pairingIsActive,
+  });
 
   final String? invitationLink;
+  final PairingApiClient? pairingClient;
+  final String? pairingStatus;
+  final bool? pairingIsActive;
 
   @override
   State<BackupPage> createState() => _BackupPageState();
@@ -14,30 +25,47 @@ class BackupPage extends StatefulWidget {
 
 class _BackupPageState extends State<BackupPage> {
   static const _invitationPreferenceKey = 'pairing_invitation_link';
+  static const _serviceUrlPreferenceKey = 'pairing_server_url';
+  late final PairingApiClient _pairingClient;
+  late final TextEditingController _serviceUrlController;
   String? _invitationLink;
+  String? _invitationError;
+  bool _creatingInvitation = false;
 
   @override
   void initState() {
     super.initState();
+    _pairingClient = widget.pairingClient ?? PairingApiClient();
+    _serviceUrlController = TextEditingController();
     _invitationLink = widget.invitationLink;
-    if (_invitationLink == null) _restoreInvitationLink();
+    _restorePairingSettings();
   }
 
-  Future<void> _restoreInvitationLink() async {
+  @override
+  void dispose() {
+    _serviceUrlController.dispose();
+    if (widget.pairingClient == null) _pairingClient.close();
+    super.dispose();
+  }
+
+  Future<void> _restorePairingSettings() async {
     final preferences = await SharedPreferences.getInstance();
     final savedLink = preferences.getString(_invitationPreferenceKey);
-    if (!mounted ||
-        widget.invitationLink != null ||
-        !_isValidInvitationLink(savedLink)) {
-      return;
-    }
-    setState(() => _invitationLink = savedLink);
+    final savedServiceUrl = preferences.getString(_serviceUrlPreferenceKey);
+    if (!mounted) return;
+    setState(() {
+      _serviceUrlController.text = savedServiceUrl ?? '';
+      if (widget.invitationLink == null && _isValidInvitationLink(savedLink)) {
+        _invitationLink = savedLink;
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final link = _invitationLink;
+    final pairingStatus = widget.pairingStatus;
     return Scaffold(
       appBar: AppBar(
         title: const Text(
@@ -78,7 +106,7 @@ class _BackupPageState extends State<BackupPage> {
                   const SizedBox(height: 8),
                   if (link == null)
                     Text(
-                      'No link saved yet. Tap Copy link or Share link to paste an invitation created by your pairing service.',
+                      'No pairing service is hosted for this demo. Run or deploy the Go service from server/, enter its HTTPS origin, then create and share your link.',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -86,6 +114,38 @@ class _BackupPageState extends State<BackupPage> {
                   else
                     SelectableText(link),
                   const SizedBox(height: 12),
+                  TextField(
+                    controller: _serviceUrlController,
+                    keyboardType: TextInputType.url,
+                    decoration: const InputDecoration(
+                      labelText: 'Pairing service URL',
+                      hintText: 'https://your-pairing-service.example',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  FilledButton.icon(
+                    onPressed: _creatingInvitation ? null : _createInvitation,
+                    icon: _creatingInvitation
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.link),
+                    label: Text(
+                      _creatingInvitation
+                          ? 'Creating link...'
+                          : 'Create invitation link',
+                    ),
+                  ),
+                  if (_invitationError case final error?) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      error,
+                      style: TextStyle(color: theme.colorScheme.error),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
                   Row(
                     children: [
                       TextButton.icon(
@@ -120,23 +180,29 @@ class _BackupPageState extends State<BackupPage> {
                         child: const Icon(Icons.devices_other_outlined),
                       ),
                       const SizedBox(width: 14),
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'No device paired',
+                              pairingStatus ?? 'No device paired',
                               style: TextStyle(fontWeight: FontWeight.w700),
                             ),
-                            SizedBox(height: 3),
-                            Text('Local gallery is ready'),
+                            const SizedBox(height: 3),
+                            Text(
+                              pairingStatus == null
+                                  ? 'Local gallery is ready'
+                                  : 'Pairing service responded',
+                            ),
                           ],
                         ),
                       ),
                       Icon(
                         Icons.circle,
                         size: 10,
-                        color: theme.colorScheme.outline,
+                        color: widget.pairingIsActive == true
+                            ? theme.colorScheme.primary
+                            : theme.colorScheme.outline,
                       ),
                     ],
                   ),
@@ -208,6 +274,42 @@ class _BackupPageState extends State<BackupPage> {
         ],
       ),
     );
+  }
+
+  Future<void> _createInvitation() async {
+    final serviceUrl = _serviceUrlController.text.trim();
+    if (serviceUrl.isEmpty) {
+      setState(() => _invitationError = 'Enter your pairing service URL.');
+      return;
+    }
+
+    setState(() {
+      _creatingInvitation = true;
+      _invitationError = null;
+    });
+    try {
+      final link = await _pairingClient.createInvitationLink(serviceUrl);
+      final preferences = await SharedPreferences.getInstance();
+      final serviceSaved = await preferences.setString(
+        _serviceUrlPreferenceKey,
+        serviceUrl,
+      );
+      final linkSaved = await preferences.setString(
+        _invitationPreferenceKey,
+        link,
+      );
+      if (!mounted) return;
+      setState(() {
+        _invitationLink = link;
+        if (!serviceSaved || !linkSaved) {
+          _invitationError = 'Invitation created, but the service URL or link could not be saved.';
+        }
+      });
+    } catch (error) {
+      if (mounted) setState(() => _invitationError = error.toString());
+    } finally {
+      if (mounted) setState(() => _creatingInvitation = false);
+    }
   }
 
   Future<void> _copyInvitation() async {

@@ -46,7 +46,7 @@ Nonces are persisted with pairing metadata and expire after the five-minute sign
 ## Pairing endpoints
 
 - `POST /v1/invitations`: create or retrieve the device owner's permanent invitation identifier.
-- `POST /v1/pairings/claim` with `{ "invitationId": "..." }`: atomically creates the initial pairing if the owner has never paired. Otherwise creates a replacement request; it never replaces an active pair.
+- `POST /v1/pairings/claim` with `{ "invitationId": "..." }`: atomically creates the initial pairing if the owner has never paired. Otherwise creates a replacement request; it never replaces an active pair. The Flutter app requires the receiving user to confirm before it sends this signed request.
 - `GET /v1/replacements/pending`: list requests addressed to the authenticated current backup device or invitation owner. Requests remain available while devices are offline.
 - `POST /v1/replacements/{requestID}/decision` with `{ "terminate": false }`: reject while preserving the active pairing, or set `terminate` to `true` to end the old relationship and retain B's files.
 - `POST /v1/replacements/{requestID}/approval` with `{ "approve": true }`: only the invitation owner may approve a replacement after B's termination. Rejection leaves the invitation requiring owner approval for future claims.
@@ -62,12 +62,12 @@ Nonces are persisted with pairing metadata and expire after the five-minute sign
 
 Configure the link lifetime with `GBACKUP_RECOVERY_LINK_TTL` (Go duration syntax, for example `45m`). Expired, used, and superseded tokens are rejected. Only the SHA-256 digest of the random 256-bit token is persisted. Recovery operations are rate-limited per authenticated device to five per minute in addition to the general source-address limit. The token cannot replace the signed request identity or B's approval.
 
-The recovery endpoint returns a one-time token, not an Android App Link URL. The Android app/domain association and link-to-request integration are not implemented yet.
+The recovery endpoint returns a one-time token, not a recovery URL. Android recovery-link creation/handling and the link-to-request UI are not implemented.
 
 ## Persistence and limitations
 
 The service writes public identities, invitation/pairing state, replacement requests, and replay nonces to a private JSON state file. It stores no media. Protect and back up the state file as sensitive coordination metadata.
 
-WebSocket signaling, presence, WebRTC data transfer, TURN configuration, and a production persistent database remain unimplemented; do not deploy this API as a complete backup service. The first-claim race for an unpaired permanent invitation remains a documented product/security conflict in `SECURITY.md`.
+WebSocket signaling, presence, WebRTC data transfer, TURN configuration, and a production persistent database remain unimplemented; do not deploy this API as a complete backup service. The app creates `gbackup://invite?server=...&invitationId=...` links, which Android handles with an unverified custom URI scheme; HTTPS App Links are not configured. The first-claim race for an unpaired permanent invitation remains a documented product/security conflict in `SECURITY.md`.
 
-The recovery endpoints establish an authenticated state transition only. There is no Flutter pairing client, verified App Link, backup manifest browsing, media transfer/resume, or gallery restoration yet; a successful recovery currently restores identity/pairing state, not media.
+The Flutter client currently covers device registration, invitation creation, and signed invitation claims only. The recovery endpoints establish an authenticated state transition only. Backup manifest browsing, media transfer/resume, and gallery restoration are not implemented; a successful recovery currently restores identity/pairing state, not media.

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../data/media_library.dart';
+import '../data/pairing_api_client.dart';
 import '../features/albums/albums_page.dart';
 import '../features/backup/backup_page.dart';
 import '../features/gallery/gallery_page.dart';
@@ -11,12 +12,18 @@ class HomeShell extends StatefulWidget {
     required this.mediaRepository,
     required this.themeMode,
     required this.onThemeChanged,
+    required this.pairingClient,
+    required this.pairingStatus,
+    required this.pairingIsActive,
     super.key,
   });
 
   final MediaLibrary mediaRepository;
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeChanged;
+  final PairingApiClient pairingClient;
+  final String? pairingStatus;
+  final bool? pairingIsActive;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -30,7 +37,11 @@ class _HomeShellState extends State<HomeShell> {
     final pages = [
       GalleryPage(mediaLibrary: widget.mediaRepository),
       AlbumsPage(mediaLibrary: widget.mediaRepository),
-      BackupPage(),
+      BackupPage(
+        pairingClient: widget.pairingClient,
+        pairingStatus: widget.pairingStatus,
+        pairingIsActive: widget.pairingIsActive,
+      ),
       SettingsPage(
         mediaLibrary: widget.mediaRepository,
         themeMode: widget.themeMode,

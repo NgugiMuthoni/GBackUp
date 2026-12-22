@@ -14,6 +14,8 @@
 
 A permanent link is reusable and public-looking by design. Making it sufficient to grant access is unsafe; making initial pairing automatic without confirmation from A leaves a first-claim race. A valid B signature proves B controls its key, not that A intended to pair with B. A production-safe design needs an additional channel (for example a short confirmation code exchanged by the people/devices) or approval on A. This is a product requirement conflict, not something TLS alone solves.
 
+The Android client stores its Ed25519 seed using `flutter_secure_storage`, registers a public identity, signs API requests, and asks the receiving user to confirm before submitting an invitation claim. The Go service still accepts the first claim for an unused invitation without owner-phone approval; the receiving confirmation does not close that owner-authorization gap. The current `gbackup://` scheme is also unverified and may be claimed by another installed app. Do not treat either the link or the app handoff as proof of the owner's intent.
+
 ## Threats and mitigations
 
 - **Replay:** signed nonce-bound messages, timestamp windows, persisted nonce/session tracking.
@@ -28,4 +30,4 @@ A permanent link is reusable and public-looking by design. Making it sufficient 
 
 Review key algorithms and Android Keystore integration; test replay/unauthorized pairing; audit dependencies; validate HTTPS/App Links; exercise direct and TURN-only paths; test process death, reboot, battery constraints, network changes, and storage exhaustion on real devices. These checks are not complete until executed.
 
-The current coordination service accepts Ed25519 public keys and signed requests, persists public pairing metadata and short-lived replay nonces, and requires TLS for non-loopback listeners. Flutter-side key creation/Keystore integration is not implemented, so the server API must not be exposed as an operational pairing system yet.
+The current coordination service accepts Ed25519 public keys and signed requests, persists public pairing metadata and short-lived replay nonces, and requires TLS for non-loopback listeners. Flutter key material uses Android-backed secure storage, but owner-approved initial pairing, a verified HTTPS App Link, a deployed service, and two-device validation are not complete. Do not expose this prototype as a production pairing system.

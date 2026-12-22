@@ -2,7 +2,7 @@
 
 GBackUp is an Android gallery prototype for keeping media locally and coordinating a future peer-to-peer backup between two devices. The gallery works offline and stores imported originals in app-private storage.
 
-> **Prototype status:** the local gallery and a Go pairing/signaling foundation are implemented and tested. Automatic backup, WebRTC media transfer, backup browsing/restoration, Android background work, verified App Links, and production device pairing are **not implemented**. The app deliberately shows “No device paired”; it does not simulate successful backups. Do not rely on this prototype as the only copy of important files.
+> **Prototype status:** the local gallery and a Go pairing/signaling foundation are implemented and tested. The app can create/share a signed-service invitation, and a receiving installation can explicitly submit a claim. This does not transfer media or constitute a production-ready backup system. Automatic backup, WebRTC media transfer, backup browsing/restoration, Android background work, verified HTTPS App Links, and production service deployment are **not implemented**. Do not rely on this prototype as the only copy of important files.
 
 ## What works today
 
@@ -16,16 +16,18 @@ GBackUp is an Android gallery prototype for keeping media locally and coordinati
 - Show local app-media storage usage and warn about uninstall/clear-data loss.
 - Run a Go coordination API with signed device registration/requests, pairing/replacement state transitions, and bounded short-lived HTTP offer/answer/ICE message polling.
 - Run separate Go primary-device recovery endpoints: B issues a hashed-at-rest single-use recovery token; a new registered identity requests recovery; B explicitly approves or rejects; approval transfers the primary slot and revokes the old identity without replacing B.
+- Create permanent invitations from the Backup screen using an HTTPS pairing-service URL, display/copy/share the generated `gbackup://invite` URI, and receive it in the Android app. The receiving phone displays a confirmation before registering its own Ed25519 identity and submitting a signed claim.
 - Keep a demo APK in `releases/`; [`scripts/build_demo.ps1`](scripts/build_demo.ps1) keeps at most the three newest versioned APKs.
 
 ## Not ready for production
 
 The app and service do not yet implement the requested complete backup product. In particular:
 
-- The Flutter app does not create/register an identity with Android Keystore or call the Go API.
-- There is no invitation-link/App Links flow in the Android app.
+- The app has an unverified custom-scheme invitation handler, not verified Android HTTPS App Links; another installed app could register the same scheme.
+- A pairing service URL must be configured by the user. No public service/domain is deployed for this project. A/B must reach the same HTTPS service for cross-network pairing.
 - The Backup tab shows a disabled “Recover Primary Device” affordance. Recovery link/API flows are backend-only; the app cannot initiate, approve, or open them yet.
-- The Backup tab includes an “Invitation link for Phone B” panel. Copy and Share stay enabled; if no link is saved, either action asks you to paste an existing HTTP(S) invitation, then saves and displays it. The app still cannot generate an invitation because pairing-service integration is not wired into this demo.
+- The Backup tab includes an “Invitation link for Phone B” panel. Enter the service origin (for example `https://pair.example.org`) and tap “Create invitation link”; the app then saves and displays the returned link so it can be copied or shared. Copy/Share also remain available for previously entered links.
+- The Go service automatically accepts the first claim for an invitation that has never been paired. Therefore the link is a locator, not an authorization secret, but the current first-claim behavior still has a documented race: anyone who obtains the invitation may claim it first. Do not share links publicly; a production-safe owner-approval flow is still required.
 - Recovery currently restores pairing identity only. Backup manifest browsing, original media transfer/resume, selected/all restore, metadata application, and corruption/incomplete-backup recovery are not implemented.
 - Go signaling messages are HTTP-polled; WebRTC connections, chunked file transfer, TURN/coturn, and transfer resume are absent.
 - There is no automatic A→B backup queue, manual B→A sending, authoritative backup manifest, or media restoration workflow.
@@ -36,6 +38,12 @@ The app and service do not yet implement the requested complete backup product. 
 - The APK is signed with Flutter's default Android debug key. It is an installable demo, not a production-signed release.
 
 See [`PROGRESS.md`](PROGRESS.md) for phase status and [`DEVELOPMENT_PLAN.md`](DEVELOPMENT_PLAN.md) for remaining phases.
+
+## Create and share a Phone B invitation
+
+There is no hosted pairing service configured for this project. The Go service source is in [`server/`](server/). For two phones, deploy that service behind HTTPS and make it reachable to both devices; enter the same service origin in the Backup screen on Phone A. Tap **Create invitation link**, then copy or share the generated link from the app. On Phone B, open the link with GBackUp installed and confirm the pairing request.
+
+The current service automatically pairs the first claimant for a never-used invitation. It does not yet ask Phone A to approve that initial claimant, so only share the invitation privately with the intended device. Pairing currently synchronizes no media.
 
 ## Architecture
 
@@ -50,7 +58,7 @@ Android Phone A (Flutter) -- signed HTTPS requests --> Go coordination API
 
 The intended design is offline-first. The coordination server must never receive original media; a deployed TURN relay may relay encrypted WebRTC traffic and incur bandwidth charges. The current Go API relays only bounded JSON signaling messages and does not carry files.
 
-The reusable invitation identifier is not a credential. A remaining product/security conflict is that “automatically accept the first backup device” cannot prove the owner's intent if anyone can obtain the permanent public link. A production pairing design needs an additional out-of-band confirmation or an explicit compromise; see [`SECURITY.md`](SECURITY.md).
+The reusable invitation identifier is not a credential. The receiving app asks the user before sending a claim, but the Go service currently accepts the first claim automatically; that confirms the receiving user's intent, not the owner's. A production pairing design needs approval on the owner phone or another trusted confirmation; see [`SECURITY.md`](SECURITY.md).
 
 ### Project layout
 
@@ -111,7 +119,7 @@ Set `GBACKUP_RECOVERY_LINK_TTL` to configure the separate primary recovery token
 
 Implemented routes include challenge/device registration, permanent invitations, first claims, replacement decisions/approval, pairing lookup, `/signals` POST/poll, and `/healthz`. Authenticated requests use Ed25519 signatures, timestamps, body hashes, and persisted per-device nonces. Detailed wire shapes and signature construction are in [`API_DOCUMENTATION.md`](API_DOCUMENTATION.md).
 
-The invitation first-claim behavior remains a security tradeoff: possession of the invitation ID plus a self-authenticated device key can win an unpaired invitation. The link itself contains no private key, but it does not prove that the owner intended the claimant.
+The invitation first-claim behavior remains a security tradeoff: a registered receiving phone's explicit confirmation submits a claim, and the service can pair the first claimant without a separate approval on the owner phone. The link itself contains no private key, but it does not prove that the owner intended the claimant. Use only a trusted, private deployment until owner approval is implemented.
 
 ## Build and run the Android app
 
@@ -121,32 +129,32 @@ Prerequisites: Flutter/Dart, Android SDK/build tools, and an Android device or e
 flutter pub get
 flutter analyze
 flutter test
-flutter build apk --release --build-name=0.1.0 --build-number=5
+flutter build apk --release --build-name=0.1.0 --build-number=6
 ```
 
 The APK is written to `build\app\outputs\flutter-apk\app-release.apk`. For this demo, use the repository script to copy it into `releases/` and prune versions older than the newest three:
 
 ```powershell
-.\scripts\build_demo.ps1 -Version 0.1.0 -BuildNumber 5
+.\scripts\build_demo.ps1 -Version 0.1.0 -BuildNumber 6
 ```
 
 Increment the build number for each new APK so an existing version is not overwritten. If Windows blocks local PowerShell scripts under the current execution policy, follow the machine's approved policy; the APK can still be copied manually from the build output.
 
-Current demo artifact: [`releases/GBackUp-v0.1.0-build5.apk`](releases/GBackUp-v0.1.0-build5.apk) (debug-signed; install for evaluation only). Install it with:
+Current demo artifact: [`releases/GBackUp-v0.1.0-build6.apk`](releases/GBackUp-v0.1.0-build6.apk) (debug-signed; install for evaluation only). Install it with:
 
 ```powershell
-adb install -r .\releases\GBackUp-v0.1.0-build5.apk
+adb install -r .\releases\GBackUp-v0.1.0-build6.apk
 ```
 
 For distribution, configure a private release keystore outside the repository and update the Android release signing configuration. Never commit signing keys or passwords.
 
 ## Verification performed
 
-- `dart format lib test`, `flutter analyze`, and `flutter test` pass (4 tests).
+- `dart format lib test`, `flutter analyze`, and `flutter test` pass (8 tests).
 - `go test -count=1 ./...` and `go vet ./...` pass.
 - The Go executable was built and its local `/healthz` endpoint returned `ok`.
 - The previous demo APK (`build2`) installed and launched on the Android API 37 emulator. An image was imported through the document provider, appeared in the gallery, and remained after force-stop/relaunch.
-- The current `build5` APK compiled, was signed, and matches its copied release artifact; a new emulator run could not be completed because ADB reported the emulator offline.
+- The current `build6` APK compiles and is debug-signed; a new emulator run could not be completed because ADB reported the emulator offline.
 
 This does not validate real devices, two-device pairing, WebRTC, large transfers, restoration, TURN, background scheduling, or production signing.
 

@@ -20,6 +20,8 @@ void main() {
       GBackUpApp(
         mediaRepository: _MemoryMediaLibrary(),
         preferences: preferences,
+        initialLinkReader: () async => null,
+        linkStream: const Stream<Uri>.empty(),
       ),
     );
     await tester.pumpAndSettle();
@@ -29,6 +31,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('No device paired'), findsOneWidget);
     expect(find.text('Invitation link for Phone B'), findsOneWidget);
+    expect(find.textContaining('No pairing service is hosted'), findsOneWidget);
+    expect(find.text('Pairing service URL'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Create invitation link'),
+          )
+          .onPressed,
+      isNotNull,
+    );
     expect(
       tester
           .widget<TextButton>(find.widgetWithText(TextButton, 'Copy link'))
@@ -45,7 +57,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Add Phone B invitation link'), findsOneWidget);
     const invitation = 'https://example.test/invite/demo-id';
-    await tester.enterText(find.byType(TextField), invitation);
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      ),
+      invitation,
+    );
     await tester.tap(find.text('Use link'));
     await tester.pumpAndSettle();
     expect(find.text(invitation), findsOneWidget);
@@ -91,12 +109,42 @@ void main() {
     );
   });
 
+  testWidgets('opening an invitation asks Phone B before claiming it', (
+    tester,
+  ) async {
+    final preferences = await SharedPreferences.getInstance();
+    final invitation = Uri(
+      scheme: 'gbackup',
+      host: 'invite',
+      queryParameters: {
+        'server': 'https://pair.example.test',
+        'invitationId': 'invitation-id',
+      },
+    );
+    await tester.pumpWidget(
+      GBackUpApp(
+        mediaRepository: _MemoryMediaLibrary(),
+        preferences: preferences,
+        initialLinkReader: () async => invitation,
+        linkStream: const Stream<Uri>.empty(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Join as a backup device?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Join as a backup device?'), findsNothing);
+  });
+
   testWidgets('theme choice is saved and applied', (tester) async {
     final preferences = await SharedPreferences.getInstance();
     await tester.pumpWidget(
       GBackUpApp(
         mediaRepository: _MemoryMediaLibrary(),
         preferences: preferences,
+        initialLinkReader: () async => null,
+        linkStream: const Stream<Uri>.empty(),
       ),
     );
     await tester.pumpAndSettle();
