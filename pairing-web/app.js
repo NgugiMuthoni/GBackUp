@@ -62,10 +62,14 @@ const STATUS_COPY = Object.freeze({
 export function parseRoute(pathname) {
   if (pathname === "/") return { type: "home" };
 
-  const match = /^\/(pair|recover)\/([^/]+)$/.exec(pathname);
+  const match = /^\/(pair|recover)(?:\/(.*))?$/.exec(pathname);
   if (!match) return { type: "not-found" };
 
   const kind = match[1] === "pair" ? "invitation" : "recovery";
+  if (!match[2] || match[2].includes("/")) {
+    return { type: "invalid-link", kind };
+  }
+
   let id;
   try {
     id = decodeURIComponent(match[2]);

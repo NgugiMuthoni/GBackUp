@@ -31,8 +31,9 @@ test("Cloudflare Pages rewrites direct invitation and recovery paths", async () 
     new URL("../_redirects", import.meta.url),
     "utf8",
   );
-  assert.match(redirects, /^\/pair\/\* \/index\.html 200$/m);
-  assert.match(redirects, /^\/recover\/\* \/index\.html 200$/m);
+  assert.match(redirects, /^\/pair\/\* \/ 200$/m);
+  assert.match(redirects, /^\/recover\/\* \/ 200$/m);
+  assert.doesNotMatch(redirects, /\/index\.html/);
 });
 
 test("Android asset-links file uses the app package and explicit fingerprint placeholder", async () => {
@@ -64,8 +65,11 @@ test("parses permanent invitation and recovery paths directly", () => {
 
 test("rejects malformed, encoded-slash, and unsupported link paths", () => {
   assert.equal(parseRoute("/pair/%2Fetc").type, "invalid-link");
-  assert.equal(parseRoute("/recover/").type, "not-found");
-  assert.equal(parseRoute("/pair/id/extra").type, "not-found");
+  assert.deepEqual(parseRoute("/recover/"), {
+    type: "invalid-link",
+    kind: "recovery",
+  });
+  assert.equal(parseRoute("/pair/id/extra").type, "invalid-link");
   assert.equal(parseRoute("/unknown/id").type, "not-found");
 });
 

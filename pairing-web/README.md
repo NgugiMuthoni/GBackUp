@@ -44,6 +44,8 @@ The static site currently has no runtime or build environment variables. Cloudfl
 
 No Worker is needed for static hosting. Do not proxy or store media through Pages. The `_redirects` file provides direct-path rewrites, `_headers` adds browser security headers, and `404.html` supplies a fallback page.
 
+The route rewrites target `/`, not `/index.html`. Pages normalizes the latter to `/`; under the `/pair/*` and `/recover/*` wildcard rules that normalization re-matches the source and is rejected as an infinite loop (error 100324).
+
 ### Git-connected deployment
 
 1. In Cloudflare, choose **Workers & Pages → Create → Pages → Connect to Git** and select `NgugiMuthoni/GBackUp`.
@@ -52,16 +54,9 @@ No Worker is needed for static hosting. Do not proxy or store media through Page
 4. Configure `config.js` only after the backend resolver endpoints and CORS allowlist are ready.
 5. Deploy and verify `/`, `/pair/test-id`, `/recover/test-id`, `/404.html`, and `/.well-known/assetlinks.json` on the generated Pages hostname.
 
-### Wrangler deployment
+### Deployment command distinction
 
-With Node.js/npm and Cloudflare authentication configured:
-
-```powershell
-npx.cmd wrangler pages project create gbackup-pairing
-npx.cmd wrangler pages deploy .\pairing-web --project-name gbackup-pairing
-```
-
-Use the Pages project name chosen in Cloudflare. Deploying a new static build does not change the Go service's invitation IDs or state file.
+The reported `npx wrangler deploy` command deploys a **Worker** (and the reported Worker name `gbackup` corroborates that). It is not the Git-connected Pages deployment path. This repository has no `wrangler.jsonc`, `wrangler.toml`, Worker entry point, or `package.json` deploy script. Do not run `wrangler deploy` for this site. Use the Git-connected Pages project settings above; do not configure a Worker build for the repository.
 
 ## Android App Links
 
@@ -81,10 +76,10 @@ Requirements: Node.js with the built-in test runner; no npm packages are install
 ```powershell
 Set-Location .\pairing-web
 node --test
-npx.cmd wrangler pages dev .
+npx.cmd wrangler@4 pages dev .
 ```
 
-Open the local Pages URL and try the home page and direct `/pair/{id}` and `/recover/{id}` paths. With the default empty API origin, status should safely show unavailable. Resolver integration tests use mocked responses. Real valid/revoked/expired checks require the backend resolver endpoints described above.
+Open the local Pages URL and try the home page, direct `/pair/{id}` and `/recover/{id}` paths, static assets, and an unknown route. Wrangler Pages Dev is for local testing only; the Git-connected Cloudflare Pages project deploys from the dashboard's configured Git branch. With the default empty API origin, status safely shows unavailable. Resolver integration tests use mocked responses. Real valid/revoked/expired checks require the backend resolver endpoints described above.
 
 ## Remaining deployment blockers
 
