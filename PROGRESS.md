@@ -35,3 +35,9 @@
 - Documented manifest fields for stable IDs, names, dates, favourites, and album membership. The schema is a target contract only: manifest browsing, media transfer/resume, metadata restoration, SHA-256 verification of restored media, and the complete recovery acceptance criteria remain unimplemented.
 - Rebuilt and packaged `releases/GBackUp-v0.1.0-build3.apk` with the disabled, clearly explained recovery action. The script retained two versions (under the three-version cap); its SHA-256 matches the build output and APK signature verification passed.
 - Tried to launch the API 37 emulator for a fresh smoke test, but Android Debug Bridge remained `offline` and the emulator did not finish booting within three minutes. The APK therefore was not installed/launched in this phase; the prior build2 import/restart test remains the latest runtime check.
+
+## 2026-12-22 — Phone B invitation display
+
+- Added a dedicated “Invitation link for Phone B” panel to the Backup screen. When supplied a valid link it displays it as selectable text and provides Copy link and Share link actions; without one, the screen explains that pairing-service integration is required and disables those actions rather than inventing a URL.
+- Added widget coverage for the unavailable-link state and the configured-link display/actions. The Flutter app still does not obtain a real invitation from the Go service, so generating or seeing a live link requires the pending pairing-client/server integration.
+- `flutter analyze` and all 4 Flutter tests pass. Built and signature-checked `releases/GBackUp-v0.1.0-build4.apk`; its checksum matches the Flutter build output. The release script retains at most three versions. The emulator remains offline, so this build has not yet been installed and runtime-checked.

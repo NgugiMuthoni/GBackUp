@@ -1,11 +1,16 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:share_plus/share_plus.dart';
 
 class BackupPage extends StatelessWidget {
-  const BackupPage({super.key});
+  const BackupPage({super.key, this.invitationLink});
+
+  final String? invitationLink;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final link = invitationLink;
     return Scaffold(
       appBar: AppBar(
         title: const Text(
@@ -31,6 +36,53 @@ class BackupPage extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 24),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Invitation link for Phone B',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  if (link == null)
+                    Text(
+                      'No link is available yet. Connect the pairing service to create a valid invitation.',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    )
+                  else
+                    SelectableText(link),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      TextButton.icon(
+                        onPressed: link == null
+                            ? null
+                            : () => _copyInvitation(context, link),
+                        icon: const Icon(Icons.copy_outlined),
+                        label: const Text('Copy link'),
+                      ),
+                      const SizedBox(width: 8),
+                      TextButton.icon(
+                        onPressed: link == null
+                            ? null
+                            : () => _shareInvitation(link),
+                        icon: const Icon(Icons.share_outlined),
+                        label: const Text('Share link'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(20),
@@ -132,6 +184,19 @@ class BackupPage extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+
+  Future<void> _copyInvitation(BuildContext context, String link) async {
+    await Clipboard.setData(ClipboardData(text: link));
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Invitation link copied')));
+  }
+
+  Future<void> _shareInvitation(String link) async {
+    await SharePlus.instance.share(
+      ShareParams(text: link, subject: 'GBackUp invitation for Phone B'),
     );
   }
 }

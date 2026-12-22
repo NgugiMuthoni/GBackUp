@@ -25,6 +25,7 @@ The app and service do not yet implement the requested complete backup product. 
 - The Flutter app does not create/register an identity with Android Keystore or call the Go API.
 - There is no invitation-link/App Links flow in the Android app.
 - The Backup tab shows a disabled “Recover Primary Device” affordance. Recovery link/API flows are backend-only; the app cannot initiate, approve, or open them yet.
+- The Backup tab includes an “Invitation link for Phone B” panel with copy/share actions when given a real link. Link generation and app-to-server pairing are not wired into this demo, so the current screen correctly shows that no link is available and keeps those actions disabled.
 - Recovery currently restores pairing identity only. Backup manifest browsing, original media transfer/resume, selected/all restore, metadata application, and corruption/incomplete-backup recovery are not implemented.
 - Go signaling messages are HTTP-polled; WebRTC connections, chunked file transfer, TURN/coturn, and transfer resume are absent.
 - There is no automatic A→B backup queue, manual B→A sending, authoritative backup manifest, or media restoration workflow.
@@ -120,32 +121,32 @@ Prerequisites: Flutter/Dart, Android SDK/build tools, and an Android device or e
 flutter pub get
 flutter analyze
 flutter test
-flutter build apk --release --build-name=0.1.0 --build-number=3
+flutter build apk --release --build-name=0.1.0 --build-number=4
 ```
 
 The APK is written to `build\app\outputs\flutter-apk\app-release.apk`. For this demo, use the repository script to copy it into `releases/` and prune versions older than the newest three:
 
 ```powershell
-.\scripts\build_demo.ps1 -Version 0.1.0 -BuildNumber 3
+.\scripts\build_demo.ps1 -Version 0.1.0 -BuildNumber 4
 ```
 
 Increment the build number for each new APK so an existing version is not overwritten. If Windows blocks local PowerShell scripts under the current execution policy, follow the machine's approved policy; the APK can still be copied manually from the build output.
 
-Current demo artifact: [`releases/GBackUp-v0.1.0-build3.apk`](releases/GBackUp-v0.1.0-build3.apk) (debug-signed; install for evaluation only). Install it with:
+Current demo artifact: [`releases/GBackUp-v0.1.0-build4.apk`](releases/GBackUp-v0.1.0-build4.apk) (debug-signed; install for evaluation only). Install it with:
 
 ```powershell
-adb install -r .\releases\GBackUp-v0.1.0-build3.apk
+adb install -r .\releases\GBackUp-v0.1.0-build4.apk
 ```
 
 For distribution, configure a private release keystore outside the repository and update the Android release signing configuration. Never commit signing keys or passwords.
 
 ## Verification performed
 
-- `dart format lib test`, `flutter analyze`, and `flutter test` pass (3 tests).
+- `dart format lib test`, `flutter analyze`, and `flutter test` pass (4 tests).
 - `go test -count=1 ./...` and `go vet ./...` pass.
 - The Go executable was built and its local `/healthz` endpoint returned `ok`.
 - The previous demo APK (`build2`) installed and launched on the Android API 37 emulator. An image was imported through the document provider, appeared in the gallery, and remained after force-stop/relaunch.
-- The current `build3` APK compiled, was signed, and matches its copied release artifact; a new emulator run could not be completed because ADB reported the emulator offline.
+- The current `build4` APK compiled, was signed, and matches its copied release artifact; a new emulator run could not be completed because ADB reported the emulator offline.
 
 This does not validate real devices, two-device pairing, WebRTC, large transfers, restoration, TURN, background scheduling, or production signing.
 

@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:gbackup/app/gbackup_app.dart';
 import 'package:gbackup/data/media_library.dart';
 import 'package:gbackup/domain/media_item.dart';
+import 'package:gbackup/features/backup/backup_page.dart';
 
 void main() {
   setUp(() {
@@ -27,15 +28,48 @@ void main() {
     await tester.tap(find.byIcon(Icons.cloud_sync_outlined));
     await tester.pumpAndSettle();
     expect(find.text('No device paired'), findsOneWidget);
+    expect(find.text('Invitation link for Phone B'), findsOneWidget);
+    expect(find.textContaining('Connect the pairing service'), findsOneWidget);
     expect(
-      find.textContaining('not enabled in this demo build'),
-      findsOneWidget,
+      tester
+          .widget<TextButton>(find.widgetWithText(TextButton, 'Copy link'))
+          .onPressed,
+      isNull,
     );
+    await tester.scrollUntilVisible(
+      find.text('Recover Primary Device'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     final recoveryButton = tester.widget<OutlinedButton>(
       find.widgetWithText(OutlinedButton, 'Recover Primary Device'),
     );
     expect(recoveryButton.onPressed, isNull);
     expect(find.textContaining('Recovery is unavailable'), findsOneWidget);
+  });
+
+  testWidgets('a configured Phone B invitation can be selected and shared', (
+    tester,
+  ) async {
+    const invitation = 'https://example.test/invite/demo-id';
+    await tester.pumpWidget(
+      const MaterialApp(home: BackupPage(invitationLink: invitation)),
+    );
+
+    expect(find.text(invitation), findsOneWidget);
+    expect(
+      tester
+          .widget<TextButton>(find.widgetWithText(TextButton, 'Copy link'))
+          .onPressed,
+      isNotNull,
+    );
+    expect(
+      tester
+          .widget<TextButton>(find.widgetWithText(TextButton, 'Share link'))
+          .onPressed,
+      isNotNull,
+    );
   });
 
   testWidgets('theme choice is saved and applied', (tester) async {
