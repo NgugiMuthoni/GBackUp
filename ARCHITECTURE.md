@@ -45,13 +45,19 @@ REPLACEMENT_PENDING --B rejects--> PAIRED(A,B)
 REPLACEMENT_PENDING --B terminates--> WAITING_FOR_A_APPROVAL(A,C)
 WAITING_FOR_A_APPROVAL --A rejects--> UNPAIRED (B's files retained)
 WAITING_FOR_A_APPROVAL --A approves--> PAIRED(A,C)
+PAIRED(A,B) --B creates recovery link--> RECOVERY_LINK(B,A)
+RECOVERY_LINK --new identity requests--> RECOVERY_PENDING(A,B,C)
+RECOVERY_PENDING --B rejects--> PAIRED(A,B)
+RECOVERY_PENDING --B approves--> PAIRED(C,B); A revoked
 ```
 
 B's termination ends only the relationship; it never deletes local files. A's approval is mandatory for every replacement. The service must not time out or silently take over an active slot.
 
+Primary-device recovery is separate: B can issue a random 256-bit, single-use token with a 1-minute to 24-hour lifetime (default 30 minutes). The service persists only its SHA-256 digest. The new primary must first register a fresh Ed25519 identity, submit an authenticated request, and wait for B's explicit approval. Approval atomically keeps B, transfers the permanent invitation owner, activates the new pairing, and revokes the old primary. Recovery never terminates B's role or invokes the ordinary backup-device replacement flow.
+
 ## Manifest and synchronization
 
-B is authoritative for entries it actually holds. Every manifest entry contains a stable media ID, content SHA-256, original filename, MIME type, size, media kind, original/receipt timestamps, sequence/version, and availability/integrity state. A stores its last synchronized sequence and asks for changes after it. Removal/missing content is represented as unavailable/tombstoned metadata, never as an instruction to delete A's original.
+B is authoritative for entries it actually holds. Every manifest entry contains a stable media ID, content SHA-256, original filename, MIME type, size, media kind, original/receipt timestamps, sequence/version, favourite metadata, album memberships, and availability/integrity state. A stores its last synchronized sequence and asks for changes after it. Removal/missing content is represented as unavailable/tombstoned metadata, never as an instruction to delete A's original. The current schema documents backup metadata needed for reconstruction, but backup/restore manifests and their transfer are not implemented.
 
 ## Main risks
 

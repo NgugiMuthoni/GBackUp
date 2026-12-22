@@ -31,6 +31,11 @@ void main() {
       find.textContaining('not enabled in this demo build'),
       findsOneWidget,
     );
+    final recoveryButton = tester.widget<OutlinedButton>(
+      find.widgetWithText(OutlinedButton, 'Recover Primary Device'),
+    );
+    expect(recoveryButton.onPressed, isNull);
+    expect(find.textContaining('Recovery is unavailable'), findsOneWidget);
   });
 
   testWidgets('theme choice is saved and applied', (tester) async {

@@ -15,8 +15,8 @@ GBackUp is an offline-first Android gallery and peer-backup application. Keep lo
 ## Security invariants
 
 - The permanent invitation URL is an identifier, not an authentication secret.
-- Device identity must be cryptographically authenticated; replacement always requires B's termination and A's approval.
-- Never log private keys, invitation credentials, or media contents.
+- Device identity must be cryptographically authenticated; ordinary backup-device replacement requires B's termination and A's approval, while primary-device recovery is a separate B-approved transition that preserves B.
+- Never log private keys, invitation credentials, recovery tokens, or media contents.
 - Verify SHA-256 before marking received files restorable.
 - If an invariant cannot be implemented and tested, document the limitation rather than implying it works.
 

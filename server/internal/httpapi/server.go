@@ -21,11 +21,12 @@ import (
 )
 
 const (
-	maxRequestBytes = 1 << 20
-	maxSignalBytes  = 8 << 20
-	maxSignalQueues = 1024
-	challengeTTL    = 5 * time.Minute
-	signatureWindow = 5 * time.Minute
+	maxRequestBytes        = 1 << 20
+	maxSignalBytes         = 8 << 20
+	maxSignalQueues        = 1024
+	challengeTTL           = 5 * time.Minute
+	signatureWindow        = 5 * time.Minute
+	DefaultRecoveryLinkTTL = 30 * time.Minute
 )
 
 var (
@@ -34,15 +35,17 @@ var (
 )
 
 type Server struct {
-	store *pairing.Store
+	store           *pairing.Store
+	recoveryLinkTTL time.Duration
 
-	mu          sync.Mutex
-	challenges  map[string]time.Time
-	rates       map[string]rateWindow
-	signalMu    sync.Mutex
-	signals     map[string][]signalMessage
-	sequence    uint64
-	signalBytes int
+	mu            sync.Mutex
+	challenges    map[string]time.Time
+	rates         map[string]rateWindow
+	recoveryRates map[string]rateWindow
+	signalMu      sync.Mutex
+	signals       map[string][]signalMessage
+	sequence      uint64
+	signalBytes   int
 }
 
 type rateWindow struct {
@@ -59,11 +62,24 @@ type signalMessage struct {
 }
 
 func NewHandler(store *pairing.Store) http.Handler {
+	return newHandler(store, DefaultRecoveryLinkTTL)
+}
+
+func NewHandlerWithRecoveryLinkTTL(store *pairing.Store, recoveryLinkTTL time.Duration) (http.Handler, error) {
+	if recoveryLinkTTL < pairing.MinRecoveryLinkTTL || recoveryLinkTTL > pairing.MaxRecoveryLinkTTL {
+		return nil, errors.New("recovery link lifetime is outside the allowed range")
+	}
+	return newHandler(store, recoveryLinkTTL), nil
+}
+
+func newHandler(store *pairing.Store, recoveryLinkTTL time.Duration) http.Handler {
 	server := &Server{
-		store:      store,
-		challenges: make(map[string]time.Time),
-		rates:      make(map[string]rateWindow),
-		signals:    make(map[string][]signalMessage),
+		store:           store,
+		recoveryLinkTTL: recoveryLinkTTL,
+		challenges:      make(map[string]time.Time),
+		rates:           make(map[string]rateWindow),
+		recoveryRates:   make(map[string]rateWindow),
+		signals:         make(map[string][]signalMessage),
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", server.health)
@@ -74,6 +90,10 @@ func NewHandler(store *pairing.Store) http.Handler {
 	mux.HandleFunc("GET /v1/replacements/pending", server.authenticate(server.pendingReplacements))
 	mux.HandleFunc("POST /v1/replacements/{requestID}/decision", server.authenticate(server.decideReplacement))
 	mux.HandleFunc("POST /v1/replacements/{requestID}/approval", server.authenticate(server.approveReplacement))
+	mux.HandleFunc("POST /v1/pairings/{pairingID}/recovery-links", server.authenticate(server.createRecoveryLink))
+	mux.HandleFunc("POST /v1/recovery/requests", server.authenticate(server.submitRecoveryRequest))
+	mux.HandleFunc("GET /v1/recovery/requests/pending", server.authenticate(server.pendingRecoveryRequests))
+	mux.HandleFunc("POST /v1/recovery/requests/{requestID}/decision", server.authenticate(server.decideRecovery))
 	mux.HandleFunc("GET /v1/pairings/{pairingID}", server.authenticate(server.getPairing))
 	mux.HandleFunc("POST /v1/pairings/{pairingID}/signals", server.authenticate(server.postSignal))
 	mux.HandleFunc("GET /v1/pairings/{pairingID}/signals", server.authenticate(server.getSignals))
@@ -91,7 +111,7 @@ func (s *Server) authenticate(next handlerFunc) http.HandlerFunc {
 			return
 		}
 		deviceID := r.Header.Get("X-Device-ID")
-		device, ok := s.store.Device(deviceID)
+		device, ok := s.store.DeviceActive(deviceID)
 		if !ok {
 			writeError(w, http.StatusUnauthorized, "unknown device identity")
 			return
@@ -107,6 +127,124 @@ func (s *Server) authenticate(next handlerFunc) http.HandlerFunc {
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		next(w, r, device)
 	}
+}
+
+func (s *Server) createRecoveryLink(w http.ResponseWriter, r *http.Request, device pairing.Device) {
+	if !s.allowRecoveryOperation(device.ID, time.Now()) {
+		writeError(w, http.StatusTooManyRequests, "recovery operation rate limit exceeded")
+		return
+	}
+	link, token, err := s.store.CreateRecoveryLink(r.PathValue("pairingID"), device.ID, s.recoveryLinkTTL)
+	if errors.Is(err, pairing.ErrNotAuthorized) {
+		writeError(w, http.StatusForbidden, "only the paired backup device can create a recovery link")
+		return
+	}
+	if errors.Is(err, pairing.ErrPairingConflict) {
+		writeError(w, http.StatusConflict, "a primary recovery is already pending")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not create recovery link")
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"token":     token,
+		"expiresAt": link.ExpiresAt,
+	})
+}
+
+type recoveryRequestBody struct {
+	Token string `json:"token"`
+}
+
+func (s *Server) submitRecoveryRequest(w http.ResponseWriter, r *http.Request, device pairing.Device) {
+	if !s.allowRecoveryOperation(device.ID, time.Now()) {
+		writeError(w, http.StatusTooManyRequests, "recovery request rate limit exceeded")
+		return
+	}
+	var body recoveryRequestBody
+	if err := decodeJSON(r, &body); err != nil || body.Token == "" || len(body.Token) > 128 {
+		writeError(w, http.StatusBadRequest, "a valid recovery token is required")
+		return
+	}
+	request, err := s.store.SubmitRecoveryRequest(body.Token, device.ID)
+	switch {
+	case errors.Is(err, pairing.ErrUnknownRecoveryLink):
+		writeError(w, http.StatusNotFound, "recovery link was not found")
+	case errors.Is(err, pairing.ErrRecoveryLinkExpired):
+		writeError(w, http.StatusGone, "recovery link has expired")
+	case errors.Is(err, pairing.ErrRecoveryLinkUsed):
+		writeError(w, http.StatusConflict, "recovery link has already been used")
+	case errors.Is(err, pairing.ErrUnknownDevice):
+		writeError(w, http.StatusUnauthorized, "recovery device is not registered")
+	case errors.Is(err, pairing.ErrPairingConflict):
+		writeError(w, http.StatusConflict, "recovery request is no longer available")
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, "could not submit recovery request")
+	default:
+		writeJSON(w, http.StatusAccepted, request)
+	}
+}
+
+func (s *Server) pendingRecoveryRequests(w http.ResponseWriter, _ *http.Request, device pairing.Device) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"requests": s.store.PendingRecoveries(device.ID),
+	})
+}
+
+type recoveryDecisionBody struct {
+	Approve *bool `json:"approve"`
+}
+
+func (s *Server) decideRecovery(w http.ResponseWriter, r *http.Request, device pairing.Device) {
+	var body recoveryDecisionBody
+	if err := decodeJSON(r, &body); err != nil || body.Approve == nil {
+		writeError(w, http.StatusBadRequest, "invalid recovery decision")
+		return
+	}
+	request, newPairing, err := s.store.DecideRecovery(
+		r.PathValue("requestID"),
+		device.ID,
+		*body.Approve,
+	)
+	switch {
+	case errors.Is(err, pairing.ErrUnknownRecoveryRequest):
+		writeError(w, http.StatusNotFound, "recovery request was not found")
+	case errors.Is(err, pairing.ErrNotAuthorized):
+		writeError(w, http.StatusForbidden, "only the paired backup device can decide recovery")
+	case err != nil:
+		writeError(w, http.StatusConflict, "recovery request is no longer actionable")
+	case newPairing == nil:
+		writeJSON(w, http.StatusOK, map[string]any{"request": request})
+	default:
+		writeJSON(w, http.StatusCreated, map[string]any{
+			"request": request,
+			"pairing": newPairing,
+		})
+	}
+}
+
+func (s *Server) allowRecoveryOperation(deviceID string, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, window := range s.recoveryRates {
+		if now.Sub(window.start) >= time.Minute {
+			delete(s.recoveryRates, id)
+		}
+	}
+	window, exists := s.recoveryRates[deviceID]
+	if !exists && len(s.recoveryRates) >= 10000 {
+		return false
+	}
+	if now.Sub(window.start) >= time.Minute {
+		window = rateWindow{start: now}
+	}
+	if window.count >= 5 {
+		return false
+	}
+	window.count++
+	s.recoveryRates[deviceID] = window
+	return true
 }
 
 func (s *Server) createChallenge(w http.ResponseWriter, _ *http.Request) {

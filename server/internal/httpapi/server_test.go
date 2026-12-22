@@ -241,6 +241,164 @@ func TestInvalidRegistrationProofIsRejected(t *testing.T) {
 	}
 }
 
+func TestPrimaryRecoveryRequiresBackupApprovalAndRevokesOldIdentity(t *testing.T) {
+	store := mustStore(t)
+	oldPublic, oldPrivate, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backupPublic, backupPrivate, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newPublic, newPrivate, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldPrimary, err := store.RegisterDevice(oldPublic, "Phone A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	backup, err := store.RegisterDevice(backupPublic, "Phone B")
+	if err != nil {
+		t.Fatal(err)
+	}
+	newPrimary, err := store.RegisterDevice(newPublic, "Replacement Phone A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	invitation, err := store.CreateInvitation(oldPrimary.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldPairing, err := store.Claim(invitation.ID, backup.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := NewHandler(store)
+
+	create := signedRequest(
+		http.MethodPost,
+		"/v1/pairings/"+oldPairing.Pairing.ID+"/recovery-links",
+		[]byte("{}"),
+		backup,
+		backupPrivate,
+		"recovery-link-create",
+	)
+	createResponse := httptest.NewRecorder()
+	handler.ServeHTTP(createResponse, create)
+	if createResponse.Code != http.StatusCreated {
+		t.Fatalf("create recovery link status=%d body=%s", createResponse.Code, createResponse.Body)
+	}
+	var link struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(createResponse.Body.Bytes(), &link); err != nil || link.Token == "" {
+		t.Fatalf("recovery token was not returned: %#v %v", link, err)
+	}
+
+	requestBody, _ := json.Marshal(recoveryRequestBody{Token: link.Token})
+	submit := signedRequest(
+		http.MethodPost,
+		"/v1/recovery/requests",
+		requestBody,
+		newPrimary,
+		newPrivate,
+		"recovery-request-submit",
+	)
+	submitResponse := httptest.NewRecorder()
+	handler.ServeHTTP(submitResponse, submit)
+	if submitResponse.Code != http.StatusAccepted {
+		t.Fatalf("submit recovery request status=%d body=%s", submitResponse.Code, submitResponse.Body)
+	}
+	var recovery pairing.RecoveryRequest
+	if err := json.Unmarshal(submitResponse.Body.Bytes(), &recovery); err != nil ||
+		recovery.CandidateName != newPrimary.Name || recovery.State != "pending" {
+		t.Fatalf("recovery request did not expose authenticated candidate details: %#v %v", recovery, err)
+	}
+
+	pending := signedRequest(
+		http.MethodGet,
+		"/v1/recovery/requests/pending",
+		nil,
+		backup,
+		backupPrivate,
+		"recovery-pending-list",
+	)
+	pendingResponse := httptest.NewRecorder()
+	handler.ServeHTTP(pendingResponse, pending)
+	if pendingResponse.Code != http.StatusOK ||
+		!strings.Contains(pendingResponse.Body.String(), newPrimary.Name) {
+		t.Fatalf("backup device could not review recovery candidate: %d %s", pendingResponse.Code, pendingResponse.Body)
+	}
+
+	missingDecision := signedRequest(
+		http.MethodPost,
+		"/v1/recovery/requests/"+recovery.ID+"/decision",
+		[]byte(`{}`),
+		backup,
+		backupPrivate,
+		"recovery-missing-decision",
+	)
+	missingDecisionResponse := httptest.NewRecorder()
+	handler.ServeHTTP(missingDecisionResponse, missingDecision)
+	if missingDecisionResponse.Code != http.StatusBadRequest {
+		t.Fatalf("recovery requires an explicit approval or rejection: status=%d", missingDecisionResponse.Code)
+	}
+
+	decision := signedRequest(
+		http.MethodPost,
+		"/v1/recovery/requests/"+recovery.ID+"/decision",
+		[]byte(`{"approve":true}`),
+		backup,
+		backupPrivate,
+		"recovery-approve",
+	)
+	decisionResponse := httptest.NewRecorder()
+	handler.ServeHTTP(decisionResponse, decision)
+	if decisionResponse.Code != http.StatusCreated ||
+		!strings.Contains(decisionResponse.Body.String(), newPrimary.ID) {
+		t.Fatalf("backup approval did not transfer primary role: %d %s", decisionResponse.Code, decisionResponse.Body)
+	}
+
+	oldAccess := signedRequest(
+		http.MethodGet,
+		"/v1/pairings/"+oldPairing.Pairing.ID,
+		nil,
+		oldPrimary,
+		oldPrivate,
+		"recovery-old-identity-access",
+	)
+	oldResponse := httptest.NewRecorder()
+	handler.ServeHTTP(oldResponse, oldAccess)
+	if oldResponse.Code != http.StatusUnauthorized {
+		t.Fatalf("revoked primary identity remained authenticated: status=%d", oldResponse.Code)
+	}
+}
+
+func TestRecoveryLinkLifetimeAndPerDeviceRateLimit(t *testing.T) {
+	store := mustStore(t)
+	if _, err := NewHandlerWithRecoveryLinkTTL(store, pairing.MinRecoveryLinkTTL-time.Second); err == nil {
+		t.Fatal("recovery links shorter than the minimum lifetime must be rejected")
+	}
+	if _, err := NewHandlerWithRecoveryLinkTTL(store, pairing.MaxRecoveryLinkTTL+time.Second); err == nil {
+		t.Fatal("recovery links longer than the maximum lifetime must be rejected")
+	}
+	now := time.Now()
+	server := &Server{recoveryRates: make(map[string]rateWindow)}
+	for attempt := 0; attempt < 5; attempt++ {
+		if !server.allowRecoveryOperation("device", now) {
+			t.Fatalf("recovery request %d was unexpectedly rate limited", attempt+1)
+		}
+	}
+	if server.allowRecoveryOperation("device", now) {
+		t.Fatal("sixth recovery operation in a minute should be rate limited")
+	}
+	if !server.allowRecoveryOperation("device", now.Add(time.Minute)) {
+		t.Fatal("recovery rate limit should reset after one minute")
+	}
+}
+
 func mustStore(t *testing.T) *pairing.Store {
 	t.Helper()
 	store, err := pairing.OpenStore("")

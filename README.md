@@ -15,6 +15,7 @@ GBackUp is an Android gallery prototype for keeping media locally and coordinati
 - Persist system/light/dark theme preference.
 - Show local app-media storage usage and warn about uninstall/clear-data loss.
 - Run a Go coordination API with signed device registration/requests, pairing/replacement state transitions, and bounded short-lived HTTP offer/answer/ICE message polling.
+- Run separate Go primary-device recovery endpoints: B issues a hashed-at-rest single-use recovery token; a new registered identity requests recovery; B explicitly approves or rejects; approval transfers the primary slot and revokes the old identity without replacing B.
 - Keep a demo APK in `releases/`; [`scripts/build_demo.ps1`](scripts/build_demo.ps1) keeps at most the three newest versioned APKs.
 
 ## Not ready for production
@@ -23,6 +24,8 @@ The app and service do not yet implement the requested complete backup product. 
 
 - The Flutter app does not create/register an identity with Android Keystore or call the Go API.
 - There is no invitation-link/App Links flow in the Android app.
+- The Backup tab shows a disabled “Recover Primary Device” affordance. Recovery link/API flows are backend-only; the app cannot initiate, approve, or open them yet.
+- Recovery currently restores pairing identity only. Backup manifest browsing, original media transfer/resume, selected/all restore, metadata application, and corruption/incomplete-backup recovery are not implemented.
 - Go signaling messages are HTTP-polled; WebRTC connections, chunked file transfer, TURN/coturn, and transfer resume are absent.
 - There is no automatic A→B backup queue, manual B→A sending, authoritative backup manifest, or media restoration workflow.
 - WorkManager, foreground transfer services, notifications, network constraints, and reboot recovery are absent.
@@ -103,6 +106,8 @@ go run .\cmd\gbackup-server
 
 Protect the state file: it contains public device identities, invitation/pairing state, replacement requests, and replay-protection nonces. It contains no media or private keys. The service uses a private file mode and atomic replacement, but this storage is not a substitute for a production database/backup strategy.
 
+Set `GBACKUP_RECOVERY_LINK_TTL` to configure the separate primary recovery token expiry, for example `45m`; valid values range from `1m` to `24h` (default `30m`). B generates these tokens only for its active pair. The token is returned once and must be treated as sensitive; the API does not yet produce a working Android App Link. The replacement device still needs its own registered Ed25519 identity, and B must approve each request. See [`API_DOCUMENTATION.md`](API_DOCUMENTATION.md) for all recovery endpoints and [`SECURITY.md`](SECURITY.md) for the guarantees and limitations.
+
 Implemented routes include challenge/device registration, permanent invitations, first claims, replacement decisions/approval, pairing lookup, `/signals` POST/poll, and `/healthz`. Authenticated requests use Ed25519 signatures, timestamps, body hashes, and persisted per-device nonces. Detailed wire shapes and signature construction are in [`API_DOCUMENTATION.md`](API_DOCUMENTATION.md).
 
 The invitation first-claim behavior remains a security tradeoff: possession of the invitation ID plus a self-authenticated device key can win an unpaired invitation. The link itself contains no private key, but it does not prove that the owner intended the claimant.
@@ -115,21 +120,21 @@ Prerequisites: Flutter/Dart, Android SDK/build tools, and an Android device or e
 flutter pub get
 flutter analyze
 flutter test
-flutter build apk --release --build-name=0.1.0 --build-number=2
+flutter build apk --release --build-name=0.1.0 --build-number=3
 ```
 
 The APK is written to `build\app\outputs\flutter-apk\app-release.apk`. For this demo, use the repository script to copy it into `releases/` and prune versions older than the newest three:
 
 ```powershell
-.\scripts\build_demo.ps1 -Version 0.1.0 -BuildNumber 2
+.\scripts\build_demo.ps1 -Version 0.1.0 -BuildNumber 3
 ```
 
 Increment the build number for each new APK so an existing version is not overwritten. If Windows blocks local PowerShell scripts under the current execution policy, follow the machine's approved policy; the APK can still be copied manually from the build output.
 
-Current demo artifact: [`releases/GBackUp-v0.1.0-build2.apk`](releases/GBackUp-v0.1.0-build2.apk) (debug-signed; install for evaluation only). Install it with:
+Current demo artifact: [`releases/GBackUp-v0.1.0-build3.apk`](releases/GBackUp-v0.1.0-build3.apk) (debug-signed; install for evaluation only). Install it with:
 
 ```powershell
-adb install -r .\releases\GBackUp-v0.1.0-build2.apk
+adb install -r .\releases\GBackUp-v0.1.0-build3.apk
 ```
 
 For distribution, configure a private release keystore outside the repository and update the Android release signing configuration. Never commit signing keys or passwords.
@@ -139,7 +144,8 @@ For distribution, configure a private release keystore outside the repository an
 - `dart format lib test`, `flutter analyze`, and `flutter test` pass (3 tests).
 - `go test -count=1 ./...` and `go vet ./...` pass.
 - The Go executable was built and its local `/healthz` endpoint returned `ok`.
-- The release APK installed and launched on the Android API 37 emulator. An image was imported through the document provider, appeared in the gallery, and remained after force-stop/relaunch.
+- The previous demo APK (`build2`) installed and launched on the Android API 37 emulator. An image was imported through the document provider, appeared in the gallery, and remained after force-stop/relaunch.
+- The current `build3` APK compiled, was signed, and matches its copied release artifact; a new emulator run could not be completed because ADB reported the emulator offline.
 
 This does not validate real devices, two-device pairing, WebRTC, large transfers, restoration, TURN, background scheduling, or production signing.
 

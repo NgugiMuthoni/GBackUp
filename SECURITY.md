@@ -7,7 +7,8 @@
 - Use TLS for API/signaling and WebRTC's DTLS/SRTP-protected peer transport. Validate device signatures against registered public identities.
 - Keep private keys in Android Keystore. Do not serialize private keys, tokens, or media contents into logs, URLs, source, or ordinary preferences.
 - Stage received files, calculate SHA-256, and make them visible/restorable only after verification and atomic commit.
-- Device loss/reinstall loses access to its installation identity; replacement must follow the explicit B-termination/A-approval process. Existing media remains local to each device unless app data is cleared or the app is uninstalled.
+- Device loss/reinstall loses access to its installation identity; ordinary backup-device replacement follows the explicit B-termination/A-approval process, while primary loss follows the separate B-approved recovery process. Existing media remains local to each device unless app data is cleared or the app is uninstalled.
+- Primary-device recovery is a distinct flow: only active backup device B can mint a cryptographically random, expiring, single-use token. The server stores its digest; a token only submits a request and never authorizes recovery by itself. B explicitly approves or rejects the new authenticated device. Approval changes the primary identity and revokes the old identity atomically while retaining B as backup.
 
 ## Invitation risk
 
@@ -17,6 +18,7 @@ A permanent link is reusable and public-looking by design. Making it sufficient 
 
 - **Replay:** signed nonce-bound messages, timestamp windows, persisted nonce/session tracking.
 - **Unauthorized replacement:** keep the existing pair intact until B explicitly terminates; require A approval before new pairing activates.
+- **Recovery token theft/replay:** bind the token to its pairing, expire it, consume it on the first request, rate-limit authenticated recovery operations, require B approval, and reject revoked device identities. Rejection preserves the old pairing and requires a newly issued recovery token for another attempt.
 - **Corruption/duplicate retries:** content hash verification, idempotency keys, staging files, atomic commits.
 - **Server compromise:** server holds public identity and coordination metadata only; peer media remains end-to-end encrypted.
 - **Resource abuse:** bounded signaling message sizes, rate limits, connection limits, and backoff.

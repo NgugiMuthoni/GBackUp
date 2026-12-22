@@ -86,6 +86,19 @@ class BackupPage extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 16),
+          OutlinedButton.icon(
+            onPressed: null,
+            icon: const Icon(Icons.phonelink_erase_outlined),
+            label: const Text('Recover Primary Device'),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Recovery is unavailable until secure pairing and peer restore are connected.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 16),
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(

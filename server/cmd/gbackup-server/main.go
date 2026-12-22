@@ -24,6 +24,18 @@ func main() {
 	if err != nil {
 		log.Fatalf("open pairing state: %v", err)
 	}
+	recoveryLinkTTL := httpapi.DefaultRecoveryLinkTTL
+	if configuredTTL := os.Getenv("GBACKUP_RECOVERY_LINK_TTL"); configuredTTL != "" {
+		recoveryLinkTTL, err = time.ParseDuration(configuredTTL)
+		if err != nil || recoveryLinkTTL < pairing.MinRecoveryLinkTTL ||
+			recoveryLinkTTL > pairing.MaxRecoveryLinkTTL {
+			log.Fatalf("GBACKUP_RECOVERY_LINK_TTL must be between %s and %s", pairing.MinRecoveryLinkTTL, pairing.MaxRecoveryLinkTTL)
+		}
+	}
+	handler, err := httpapi.NewHandlerWithRecoveryLinkTTL(store, recoveryLinkTTL)
+	if err != nil {
+		log.Fatalf("configure recovery link lifetime: %v", err)
+	}
 
 	certificate := os.Getenv("GBACKUP_TLS_CERT")
 	privateKey := os.Getenv("GBACKUP_TLS_KEY")
@@ -36,7 +48,7 @@ func main() {
 
 	server := &http.Server{
 		Addr:              listenAddress,
-		Handler:           httpapi.NewHandler(store),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,
